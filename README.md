@@ -1,5 +1,7 @@
 # GMP 合规问答 Agent（药企 AI 应用实战项目）
 
+**在线演示**：https://gmp-compliance-agent-feqnwzyy2umcviympxbksi.streamlit.app （Streamlit Cloud 部署，三种检索模式可切换对比）
+
 一个面向药企受控文档场景的 AI 问答 Agent 原型：用户提问后，Agent 通过 Function Calling 请求检索本地模拟 SOP，本地程序在**权限前置过滤**后执行检索，模型仅依据检索结果生成结构化回答，引用文件编号和版本由本地代码复核，全过程追加写入审计日志。
 
 > 本项目为学习/演示原型，知识库全部为**培训模拟文件**，不得用于真实生产或质量决策。
