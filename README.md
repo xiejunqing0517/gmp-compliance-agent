@@ -18,7 +18,7 @@
 | RAG 检索增强 | `sop_rag.py` / `gmp_agent.py` / `vector_search.py` / `embedding_client.py` | 关键词 + 自研 TF-IDF + 真实语义 Embedding（BGE）三种检索器并存，互为对照，模型只能基于检索结果作答 |
 | RBAC 权限前置过滤 | `sop_rag.py` | 先按角色过滤文件再检索，无权文件连正文都不进入候选集 |
 | 引用本地复核 | `sop_rag.py` | 模型声明的 document_id/version 必须与实际检索结果逐字一致；完全重复的引用条目去重后校验，不同来源仍拒绝 |
-| 追加式审计日志 | `sop_rag.py` | JSONL 只增不改；每条记录携带前一条的 SHA-256 指纹（哈希链），篡改任何历史记录都会断链，`verify_audit_chain()` 可自动检测并定位断点 |
+| 追加式审计日志 | `sop_rag.py` | JSONL 只增不改；每条记录携带前一条的 SHA-256 指纹（哈希链），篡改任何历史记录都会断链，`verify_audit_chain()` 可自动检测并定位断点；同步写入 SQLite 查询索引（`audit_query.py`），支持按人/事件类型/时间秒级检索，索引可凭凭证重建 |
 | 默认拒绝与拒答 | `gmp_agent.py` | 无权、无资料、参数异常时停止流程，不消耗多余 Token，也不编造 |
 | HTTP API 服务 | `api.py` | FastAPI 提供 `/search`（纯检索，零 Token）与 `/ask`（完整 Agent 链路），自带 `/docs` 交互式接口文档 |
 
@@ -108,6 +108,7 @@ flowchart TD
 | `vector_search.py` | 向量检索层：TF-IDF（自研教学版）+ Embedding 检索（含向量缓存，SHA-256 内容指纹防失效） |
 | `embedding_client.py` | SiliconFlow Embedding 接口客户端（urllib 手写，OpenAI 兼容协议） |
 | `eval_retrieval.py` | 检索器评测脚本：12 条用例量化对比三种模式，结果存 `eval_results.json` |
+| `audit_query.py` | 审计追踪查询演示：SQLite 索引库重建 + 典型审计场景 SQL 查询 |
 | `sop_embeddings.json` | 文件向量缓存（派生数据，内容变更自动重建） |
 | `sop_knowledge.json` | 培训模拟 SOP 知识库（含权限角色、关键词、版本） |
 | `access_control.json` | 培训用户与角色配置 |

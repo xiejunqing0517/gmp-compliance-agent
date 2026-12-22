@@ -1,6 +1,7 @@
 import hashlib  # 导入 hashlib 模块，用于计算审计日志条目的 SHA-256 防篡改指纹
 import json  # 导入 json 模块，用于读取 SOP 知识库、解析结构化回答并保存审计记录
 import os  # 导入 os 模块，用于从环境变量读取新的 DeepSeek API Key
+import sqlite3  # 导入 sqlite3 模块，Python自带的嵌入式数据库，用于建立审计日志的查询索引
 from datetime import datetime  # 导入 datetime 类，用于给每条审计记录添加带时区偏移的时间
 from urllib.error import HTTPError, URLError  # 导入网络异常类型，分别处理服务器错误和连接错误
 from urllib.request import Request, urlopen  # 导入 Python 标准库中的请求构造器和发送工具
@@ -49,6 +50,35 @@ def retrieve_best_document(question, documents):  # 定义检索函数，根据�
 
 AUDIT_LOG_FILE = "sop_rag_audit.jsonl"  # 功能：审计日志文件路径常量；语法：全大写约定为常量；逻辑：写入和校验要用同一个文件名，抽成常量防止两处写错对不上
 
+AUDIT_DB_FILE = "audit_query.db"  # 功能：审计查询索引的SQLite数据库文件；逻辑：JSONL是原始凭证，这个库是派生查询索引，像“原始批记录”和“检索台账”的关系，台账丢了可凭凭证重建
+
+
+def init_audit_db(connection):  # 功能：确保审计索引表存在；语法：接收sqlite3连接对象；逻辑：建表语句用IF NOT EXISTS，重复执行安全，像设备点检表“有就跳过，没有就建”
+    connection.execute("""CREATE TABLE IF NOT EXISTS audit_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp TEXT,
+        event_type TEXT,
+        operator_id TEXT,
+        role TEXT,
+        payload TEXT,
+        previous_hash TEXT,
+        entry_hash TEXT
+    )""")  # 功能：定义索引表结构；语法：SQL建表语句，每列指定类型；逻辑：高频查询字段（时间/事件类型/操作人/角色）独立成列可快速筛选，完整事件原文放payload列备查，指纹两列用于和原始凭证交叉核对
+    connection.commit()  # 功能：提交建表；语法：commit()；逻辑：SQLite的DDL也要提交才生效
+
+
+def index_audit_record(log_record):  # 功能：把一条审计记录同步进查询索引库；语法：接收已含时间和指纹的完整记录字典；逻辑：这是“双写”的索引侧，凭证侧（JSONL）先写，索引侧后写
+    connection = sqlite3.connect(AUDIT_DB_FILE)  # 功能：连接数据库文件；语法：sqlite3.connect(路径)，文件不存在会自动创建；逻辑：嵌入式库没有服务器进程，一个文件就是一个库
+    try:  # 功能：确保关闭连接；语法：try...finally；逻辑：索引写入失败（比如文件被占用）不应让审计主流程崩溃
+        init_audit_db(connection)  # 功能：确保表存在；语法：函数调用
+        connection.execute(  # 功能：插入一条索引记录；语法：execute(SQL, 参数元组)，问号是占位符，值按位置填入；逻辑：占位符写法让数据库自己处理转义，防SQL注入——用户输入绝不拼进SQL字符串，这是数据库安全的铁律
+            "INSERT INTO audit_events (timestamp, event_type, operator_id, role, payload, previous_hash, entry_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (log_record.get("timestamp"), log_record.get("event_type"), log_record.get("operator_id"), log_record.get("role"), json.dumps(log_record, ensure_ascii=False), log_record.get("previous_hash"), log_record.get("entry_hash")),
+        )  # 逻辑：.get()对缺字段给None，审计事件类型多样，字段不齐是常态，完整数据反正都在payload列里
+        connection.commit()  # 功能：提交事务；语法：commit()；逻辑：不提交的写入在连接关闭时会被回滚，像没签字的批记录不算数
+    finally:  # 功能：无论成败都执行；语法：finally块
+        connection.close()  # 功能：关闭连接；语法：close()；逻辑：连接不关闭会占用文件锁，Windows上尤其明显
+
 
 def compute_entry_hash(record):  # 功能：计算单条日志的内容指纹；语法：接收字典返回十六进制字符串；逻辑：指纹只覆盖内容字段，不含指纹本身，像骑缝章只盖内容不盖章本身
     canonical_text = json.dumps(record, ensure_ascii=False, sort_keys=True)  # 功能：把字典转成规范化文本；语法：sort_keys=True让键按字典序排列；逻辑：同样的内容必须算出同样的指纹，键顺序不能影响结果——规范化是哈希可比性的前提
@@ -78,6 +108,7 @@ def append_audit_log(record):  # 定义审计日志函数，接收一个结构�
     log_record["entry_hash"] = compute_entry_hash(log_record)  # 功能：计算本条指纹并自封；语法：字典赋值；逻辑：指纹包含previous_hash，所以改掉历史任何一条都会让后面整链对不上——篡改必被发现
     with open(AUDIT_LOG_FILE, "a", encoding="utf-8") as audit_file:  # 以追加模式打开 JSONL 审计文件，保留全部历史事件
         audit_file.write(json.dumps(log_record, ensure_ascii=False) + "\n")  # 每个事件写成一行独立 JSON，便于逐行读取和长期追加
+    index_audit_record(log_record)  # 功能：同步写入查询索引库；语法：函数调用；逻辑：凭证（JSONL）永远先写，索引（SQLite）后写——索引失败可以从凭证重建，反过来不行
 
 
 def verify_audit_chain():  # 功能：校验整条审计链的完整性；语法：无参函数，返回校验结果字典；逻辑：这就是“审计追踪审核”的自动化——定期运行它证明日志没被改过
