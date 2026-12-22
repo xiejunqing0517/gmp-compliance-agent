@@ -1,0 +1,15 @@
+{
+  "access_control_notice": "本文件仅用于培训演示。输入用户ID不等于真实身份认证，真实系统必须使用安全登录和服务端权限校验。",
+  "users": [
+    {
+      "user_id": "operator01",
+      "display_name": "培训操作员",
+      "role": "operator"
+    },
+    {
+      "user_id": "qa01",
+      "display_name": "培训QA复核员",
+      "role": "qa"
+    }
+  ]
+}

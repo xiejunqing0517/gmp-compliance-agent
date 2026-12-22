@@ -1,0 +1,20 @@
+[
+  {
+    "drug_name": "阿莫西林胶囊",
+    "batch_no": "20261203-B",
+    "specification": "0.25g×24粒",
+    "status": "待审核"
+  },
+  {
+    "drug_name": "布洛芬片",
+    "batch_no": "20261203-C",
+    "specification": "0.2g×20片",
+    "status": "校验通过"
+  },
+  {
+    "drug_name": "维生素C片",
+    "batch_no": "20261203-D",
+    "specification": "100mg×100片",
+    "status": "待审核"
+  }
+]

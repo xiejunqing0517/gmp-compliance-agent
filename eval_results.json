@@ -1,0 +1,47 @@
+{
+  "keyword": {
+    "passed": 10,
+    "total": 12,
+    "failures": [
+      {
+        "question": "笔误了怎么改正记录",
+        "expect": "SOP-DI-001",
+        "actual": "none"
+      },
+      {
+        "question": "过期的工艺规程能不能参考",
+        "expect": "SOP-DOC-002",
+        "actual": "none"
+      }
+    ],
+    "seconds": 0.0
+  },
+  "vector": {
+    "passed": 9,
+    "total": 12,
+    "failures": [
+      {
+        "question": "填表时数字写错了怎么办",
+        "expect": "SOP-DI-001",
+        "actual": "denied"
+      },
+      {
+        "question": "旧版SOP还能继续用吗",
+        "expect": "SOP-DOC-002",
+        "actual": "SOP-TRN-006"
+      },
+      {
+        "question": "过期的工艺规程能不能参考",
+        "expect": "SOP-DOC-002",
+        "actual": "SOP-TRN-006"
+      }
+    ],
+    "seconds": 0.0
+  },
+  "embedding": {
+    "passed": 12,
+    "total": 12,
+    "failures": [],
+    "seconds": 4.7
+  }
+}
