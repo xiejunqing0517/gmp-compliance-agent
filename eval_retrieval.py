@@ -29,7 +29,7 @@ EVAL_CASES = [  # 功能：评测用例集；语法：字典列表，每个字�
     {"question": "洁净区空调怎么调温度", "role": "operator", "expect": "none"},  # 看似药企话题但知识库没有，拒答比瞎命中安全
 ]
 
-MODES = ["keyword", "vector", "embedding"]  # 功能：被测的三种模式标识；语法：字符串列表；逻辑：与execute_search_sop的mode参数一一对应
+MODES = ["keyword", "vector", "embedding", "hybrid"]  # 功能：被测的四种模式标识；语法：字符串列表；逻辑：与execute_search_sop的mode参数一一对应，hybrid混合检索加入对照组
 
 
 def judge(result, expect):  # 功能：判定单次检索结果是否符合预期；语法：接收工具结果字典和期望标识，返回(是否通过, 实际结果描述)

@@ -9,6 +9,10 @@ MIN_SIMILARITY = 0.03  # 功能：最低相似度阈值常量；语法：全大�
 
 EMBEDDING_MIN_SIMILARITY = 0.40  # 功能：embedding模式的相似度阈值；逻辑：语义向量的分数尺度和TF-IDF完全不同（实测相关对约0.5、无关对约0.24），阈值要按新尺度单独定，后续用评测集校准
 
+HYBRID_MIN_SCORE = 0.30  # 功能：混合检索的融合分阈值；逻辑：融合分=0.6×语义+0.4×关键词归一分，纯语义命中（关键词0分）时语义约0.5可折算0.3，阈值卡在“有实质相关”的边界上
+
+HYBRID_EMBEDDING_WEIGHT = 0.6  # 功能：融合公式里语义分的权重；逻辑：语义为主字面为辅——改写题没有关键词可命中，字面分不能一票否决
+
 EMBEDDING_CACHE_FILE = "sop_embeddings.json"  # 功能：文件向量缓存路径；逻辑：文件内容不变向量就不变，算一次留档复用，避免每次启动都调接口烧钱，像标准品检测一次结果留档
 
 
@@ -127,3 +131,25 @@ def retrieve_best_document_embedding(question, documents):  # 功能：用真实
     if highest_score < EMBEDDING_MIN_SIMILARITY:  # 功能：低于embedding阈值视为无匹配；逻辑：拒答底线在任何检索模式下都不动摇，只是阈值按分数尺度分开标定
         return None, highest_score  # 功能：返回空文件和原始得分；语法：元组返回
     return best_document, highest_score  # 功能：返回最佳文件和相似度；语法：元组返回
+
+
+def retrieve_best_document_hybrid(question, documents):  # 功能：关键词+语义向量加权融合的混合检索；语法：与前几个检索器同参数同返回；逻辑：一人看实质（语义）一人核字面（关键词），加权汇总裁决，单方误判被另一方稀释
+    cache, fingerprints = load_or_build_document_vectors(documents)  # 功能：拿文件向量（含缓存）；语法：元组解包；逻辑：语义部分与纯embedding模式共用同一份缓存，不重复花钱
+    question_vectors = call_embeddings([question])  # 功能：问题现算向量；语法：单元素列表调用
+    question_vector = question_vectors[0]  # 功能：取向量；语法：按位置取值
+    best_document = None  # 功能：最佳块初始化；语法：None
+    highest_score = 0.0  # 功能：最高融合分初始化；语法：浮点数0
+    for index, document in enumerate(documents):  # 功能：逐块打分；语法：enumerate()
+        embedding_score = embedding_cosine_similarity(question_vector, cache[fingerprints[index]])  # 功能：语义分；语法：调余弦函数；逻辑：负责“换种说法也认得”
+        keyword_hits = 0  # 功能：关键词命中计数；语法：整数；逻辑：负责“字面铁证”
+        for keyword in document["keywords"]:  # 功能：逐个关键词核对；语法：for遍历列表；逻辑：块继承了母文件的keywords字段，打分口径与纯关键词模式一致
+            if keyword in question:  # 功能：字面包含判断；语法：in子串判断
+                keyword_hits += 1  # 功能：命中加一；语法：+=
+        keyword_score = min(keyword_hits, 3) / 3  # 功能：关键词归一分；语法：min()封顶后除法；逻辑：封顶3防止关键词表长的文件刷分，归一到0~1才能和语义分加权
+        fused_score = HYBRID_EMBEDDING_WEIGHT * embedding_score + (1 - HYBRID_EMBEDDING_WEIGHT) * keyword_score  # 功能：加权融合；语法：乘法加法；逻辑：0.6语义+0.4字面，语义主导但字面能抬分——“实质相关”与“字面铁证”相互印证
+        if fused_score > highest_score:  # 功能：超最高分才更新；语法：>比较
+            best_document = document  # 功能：保存最佳块
+            highest_score = fused_score  # 功能：更新最高分
+    if highest_score < HYBRID_MIN_SCORE:  # 功能：低于融合阈值拒答；逻辑：拒答底线在融合分尺度上重新标定，原则不变
+        return None, highest_score  # 功能：返回空和原始分；语法：元组返回
+    return best_document, highest_score  # 功能：返回最佳块和融合分；语法：元组返回

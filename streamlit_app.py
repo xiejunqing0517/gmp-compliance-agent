@@ -37,7 +37,7 @@ with st.sidebar:  # 功能：侧边栏区域；语法：with st.sidebar缩进块
     selected_label = st.selectbox("选择培训用户", list(user_options.keys()))  # 功能：下拉选择框；语法：st.selectbox(标签, 选项列表)，返回被选中的文字
     selected_user_id = user_options[selected_label]  # 功能：把选中文字翻译成ID；语法：字典按键取值
     st.divider()  # 功能：分隔线；语法：st.divider()
-    mode_options = {"关键词检索": "keyword", "向量检索（TF-IDF）": "vector", "语义检索（Embedding）": "embedding"}  # 功能：显示文字到内部模式的映射；语法：字典字面量；逻辑：三种检索器并存，TF-IDF与真实embedding互为对照组，面试现场可同题对比
+    mode_options = {"关键词检索": "keyword", "向量检索（TF-IDF）": "vector", "语义检索（Embedding）": "embedding", "混合检索（关键词+Embedding）": "hybrid"}  # 功能：显示文字到内部模式的映射；语法：字典字面量；逻辑：四种检索器并存，面试现场可同题对比
     selected_mode_label = st.segmented_control("检索方式", list(mode_options.keys()), default="关键词检索", on_change=clear_result)  # 功能：分段选择控件；语法：st.segmented_control(标签, 选项列表)，返回被选中的文字，on_change在切换时先执行清空函数；逻辑：官方推荐2-5个选项用分段控件，比下拉框更直观
     selected_mode = mode_options[selected_mode_label]  # 功能：翻译成内部模式；语法：字典按键取值
     st.caption("关键词：要求字面命中，零成本最稳定；TF-IDF：手写的教学版向量，能容忍轻度改写；Embedding：调真实语义模型（BGE），换种说法也能命中，文件向量本地缓存复用。")  # 功能：模式说明小字；语法：st.caption()；逻辑：面试官问起时这段就是答案提要
@@ -69,7 +69,7 @@ if result is not None:  # 功能：有结果才渲染；语法：is not None
         st.subheader("第一步：模型申请工具")  # 功能：小节标题；语法：st.subheader()
         st.json(result["tool_request"])  # 功能：格式化展示JSON；语法：st.json()自动美化字典
     if "tool_result" in result:  # 功能：判断本地工具已执行；语法：in
-        mode_labels = {"vector": "向量检索（TF-IDF）", "embedding": "语义检索（Embedding）"}  # 功能：内部模式到显示文字的映射；语法：字典；逻辑：三种模式共用一个渲染分支，新增模式只改这张表
+        mode_labels = {"vector": "向量检索（TF-IDF）", "embedding": "语义检索（Embedding）", "hybrid": "混合检索（关键词+Embedding）"}  # 功能：内部模式到显示文字的映射；语法：字典；逻辑：四种模式共用一个渲染分支，新增模式只改这张表
         mode_label = mode_labels.get(result.get("retrieval_mode"), "关键词检索")  # 功能：生成模式显示文字；语法：.get(键, 默认值)查表，查不到给默认值；逻辑：标题要反映本次实际使用的检索器
         st.subheader(f"第二步：本地执行（权限过滤 + {mode_label}）")  # 功能：小节标题含模式；语法：f字符串嵌入变量
         tool_result = result["tool_result"]  # 功能：取结果；语法：字典键取值，缩短后续代码
@@ -78,6 +78,8 @@ if result is not None:  # 功能：有结果才渲染；语法：is not None
                 score_text = f"相似度 {tool_result['score']:.3f}（0到1之间，越大越相关，低于阈值0.03会拒答）"  # 功能：格式化相似度；语法：f字符串里的:.3f表示保留三位小数；逻辑：TF-IDF分数是相对值，必须标注含义防止误读
             elif result.get("retrieval_mode") == "embedding":  # 功能：embedding分支；语法：elif；逻辑：两种向量分数尺度不同，阈值必须分开标注，混在一起展示就是误导
                 score_text = f"语义相似度 {tool_result['score']:.3f}（真实BGE向量，低于阈值0.40会拒答）"  # 功能：格式化语义相似度；语法：同上
+            elif result.get("retrieval_mode") == "hybrid":  # 功能：混合检索分支；语法：elif；逻辑：融合分=0.6语义+0.4关键词，阈值0.30，口径必须与计算端一致
+                score_text = f"混合融合分 {tool_result['score']:.3f}（0.6×语义+0.4×关键词，低于阈值0.30会拒答）"  # 功能：格式化融合分；语法：同上
             else:  # 功能：关键词分支；语法：else
                 score_text = f"关键词命中 {tool_result['score']} 个"  # 功能：格式化命中计数；语法：f字符串；逻辑：关键词分数是整数计数
             st.success(f"命中：{tool_result['document']['document_id']} v{tool_result['document']['version']}《{tool_result['document']['title']}》第{tool_result['document'].get('chunk_index', '?')}/{tool_result['document'].get('chunk_total', '?')}块，{score_text}")  # 功能：绿色展示命中文件及块位置；语法：f字符串嵌套取值，.get()兜底兼容旧缓存结果；逻辑：检索粒度细化到块后，展示同步细化，可追溯性更强

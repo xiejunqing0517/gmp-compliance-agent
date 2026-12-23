@@ -5,6 +5,7 @@ __pycache__/
 # 运行时数据：审计日志是本地运行痕迹，向量缓存和调试快照是派生数据，均可重建
 sop_rag_audit.jsonl
 audit_query.db
+gmp_data.db
 sop_embeddings.json
 gmp_agent_response.json
 deepseek_response.json

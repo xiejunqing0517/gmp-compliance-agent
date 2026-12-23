@@ -7,16 +7,63 @@ from urllib.error import HTTPError, URLError  # 导入网络异常类型，分�
 from urllib.request import Request, urlopen  # 导入 Python 标准库中的请求构造器和发送工具
 
 
-def load_documents():  # 定义知识库读取函数，负责从本地文件加载模拟 SOP 记录
-    with open("sop_knowledge.json", "r", encoding="utf-8") as knowledge_file:  # 以只读方式打开本地知识库，避免程序意外修改源文件
-        knowledge_data = json.load(knowledge_file)  # 直接从文件读取 JSON，并转换成 Python 字典
-    return knowledge_data["documents"]  # 返回 documents 列表，供后续逐篇计算相关度
+DATA_DB_FILE = "gmp_data.db"  # 功能：业务数据SQLite库文件；逻辑：JSON文件降级为首次启动的“种子数据”，数据库成为运行时存储——查询、扩展、权限管理都走数据库，像从纸质台账升级到电子台账
 
 
-def load_users():  # 定义培训用户读取函数，从本地配置文件加载模拟用户和角色
-    with open("access_control.json", "r", encoding="utf-8") as access_file:  # 以只读方式打开培训权限配置，避免意外修改
-        access_data = json.load(access_file)  # 把权限配置 JSON 转换成 Python 字典
-    return access_data["users"]  # 返回用户列表，供程序按用户 ID 查找角色
+def seed_data_db(connection):  # 功能：建表并在空库时从JSON种子导入数据；语法：接收sqlite3连接；逻辑：IF NOT EXISTS+空表判断，重复调用绝对安全，克隆项目的人首次运行自动完成初始化
+    connection.execute("""CREATE TABLE IF NOT EXISTS documents (
+        document_id TEXT PRIMARY KEY,
+        version TEXT,
+        title TEXT,
+        status TEXT,
+        allowed_roles TEXT,
+        keywords TEXT,
+        content TEXT
+    )""")  # 功能：文件表；语法：SQL建表，document_id为主键；逻辑：allowed_roles和keywords是列表，以JSON文本形式存储，读出时还原
+    connection.execute("""CREATE TABLE IF NOT EXISTS users (
+        user_id TEXT PRIMARY KEY,
+        display_name TEXT,
+        role TEXT
+    )""")  # 功能：用户表；语法：同上；逻辑：角色配置的增删改将来直接操作这张表，不用再编辑JSON
+    document_count = connection.execute("SELECT COUNT(*) FROM documents").fetchone()[0]  # 功能：查文件表行数；语法：fetchone()取一行，[0]取第一列；逻辑：空表才导入，防止重复播种
+    if document_count == 0:  # 功能：空库判断；语法：==比较
+        with open("sop_knowledge.json", "r", encoding="utf-8") as knowledge_file:  # 功能：读取JSON种子；语法：with...as
+            seed_documents = json.load(knowledge_file)["documents"]  # 功能：取文件列表；语法：json.load()后按键取值
+        for document in seed_documents:  # 功能：逐篇入库；语法：for遍历
+            connection.execute(  # 功能：插入一行；语法：问号占位符防注入
+                "INSERT INTO documents (document_id, version, title, status, allowed_roles, keywords, content) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (document["document_id"], document["version"], document["title"], document["status"], json.dumps(document["allowed_roles"], ensure_ascii=False), json.dumps(document["keywords"], ensure_ascii=False), document["content"]),
+            )  # 逻辑：列表字段序列化成JSON文本存库，读取时再反序列化，数据库不理解“列表”这种Python类型
+    user_count = connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]  # 功能：查用户表行数；语法：同上
+    if user_count == 0:  # 功能：空库判断
+        with open("access_control.json", "r", encoding="utf-8") as access_file:  # 功能：读取用户种子
+            seed_users = json.load(access_file)["users"]  # 功能：取用户列表
+        for user in seed_users:  # 功能：逐人入库
+            connection.execute("INSERT INTO users (user_id, display_name, role) VALUES (?, ?, ?)", (user["user_id"], user["display_name"], user["role"]))  # 语法：占位符传参
+    connection.commit()  # 功能：提交；语法：commit()；逻辑：不提交的写入连接关闭时回滚
+
+
+def load_documents():  # 定义知识库读取函数，负责从数据库加载模拟 SOP 记录；签名和返回值结构不变，所有调用方零改动
+    connection = sqlite3.connect(DATA_DB_FILE)  # 功能：连接数据库；语法：sqlite3.connect()
+    try:  # 功能：确保关闭；语法：try...finally
+        seed_data_db(connection)  # 功能：确保表和数据就绪；语法：函数调用；逻辑：幂等设计，每次读取前自检，空库自动播种
+        rows = connection.execute("SELECT document_id, version, title, status, allowed_roles, keywords, content FROM documents").fetchall()  # 功能：查全部文件；语法：SELECT列名，fetchall()返回行列表，每行是元组
+        return [  # 功能：还原成原来的字典列表结构；语法：列表推导式逐行转字典
+            {"document_id": row[0], "version": row[1], "title": row[2], "status": row[3], "allowed_roles": json.loads(row[4]), "keywords": json.loads(row[5]), "content": row[6]}  # 逻辑：JSON文本列读出来要loads()还原成列表，调用方拿到的和原来一模一样
+            for row in rows
+        ]
+    finally:  # 功能：收尾；语法：finally
+        connection.close()  # 功能：关闭连接；语法：close()
+
+
+def load_users():  # 定义培训用户读取函数，从数据库加载模拟用户和角色；签名和返回值结构不变
+    connection = sqlite3.connect(DATA_DB_FILE)  # 功能：连接数据库；语法：同上
+    try:  # 功能：确保关闭
+        seed_data_db(connection)  # 功能：确保表和数据就绪；语法：函数调用
+        rows = connection.execute("SELECT user_id, display_name, role FROM users").fetchall()  # 功能：查全部用户；语法：同上
+        return [{"user_id": row[0], "display_name": row[1], "role": row[2]} for row in rows]  # 功能：还原字典列表；语法：列表推导式
+    finally:  # 功能：收尾
+        connection.close()  # 功能：关闭连接
 
 
 def find_user(user_id, users):  # 定义用户查找函数，根据输入的培训用户 ID 找到对应用户记录

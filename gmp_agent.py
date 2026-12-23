@@ -3,10 +3,10 @@ import os  # 导入 os 模块，用于从环境变量读取 DeepSeek API Key
 from urllib.error import HTTPError, URLError  # 导入网络异常类型，分别处理服务器错误和连接错误
 from urllib.request import Request, urlopen  # 导入 Python 标准库中的请求构造器和发送工具
 from sop_rag import append_audit_log, filter_authorized_documents, find_user, load_documents, load_users, retrieve_best_document, validate_citation  # 复用前面课程的检索、权限、用户和审计函数
-from vector_search import chunk_documents, retrieve_best_document_embedding, retrieve_best_document_vector  # 功能：导入切块函数和两种向量检索函数；语法：from 模块 import 多个函数逗号分隔；逻辑：分块是检索层通用预处理，三种检索器共用
+from vector_search import chunk_documents, retrieve_best_document_embedding, retrieve_best_document_hybrid, retrieve_best_document_vector  # 功能：导入切块函数和三种向量系检索函数；语法：from 模块 import 多个函数逗号分隔；逻辑：分块是检索层通用预处理，四种检索器共用
 
 
-DENY_MARGINS = {"keyword": 0, "vector": 0.05, "embedding": 0.05}  # 功能：各模式“最相关原则”的容差带；语法：字典按模式查值；逻辑：连续分数存在噪音级波动，全库最佳只比有权最佳高一丁点时视为打平放行，避免安全机制误杀正确答案——像检验判定限不得严于仪器精密度
+DENY_MARGINS = {"keyword": 0, "vector": 0.05, "embedding": 0.05, "hybrid": 0.05}  # 功能：各模式“最相关原则”的容差带；语法：字典按模式查值；逻辑：连续分数存在噪音级波动，全库最佳只比有权最佳高一丁点时视为打平放行，避免安全机制误杀正确答案——像检验判定限不得严于仪器精密度；hybrid同为连续分数沿用同档容差
 
 
 def execute_search_sop(query, role, mode="keyword"):  # 定义真正由本地执行的 SOP 检索工具，角色来自本地用户配置而不是模型参数；mode是检索模式参数，默认keyword保证旧调用行为不变
@@ -18,12 +18,16 @@ def execute_search_sop(query, role, mode="keyword"):  # 定义真正由本地执
         best_document, score = retrieve_best_document_vector(query, authorized_chunks)  # 功能：向量检索，返回命中的块和0到1的相似度；语法：元组解包；逻辑：能容忍“换种说法”的提问
     elif mode == "embedding":  # 功能：真实语义向量分支；语法：elif在前一条件不成立时再判断；逻辑：与TF-IDF同接口，只换向量化器，权限链完全复用
         best_document, score = retrieve_best_document_embedding(query, authorized_chunks)  # 功能：embedding检索，返回命中的块和0到1的相似度；语法：同上
+    elif mode == "hybrid":  # 功能：混合检索分支；语法：elif；逻辑：语义和字面加权融合，取长补短
+        best_document, score = retrieve_best_document_hybrid(query, authorized_chunks)  # 功能：混合检索，返回命中的块和融合分；语法：同上
     else:  # 功能：默认关键词分支；语法：else处理非vector情况；逻辑：未知模式也走关键词，行为可预期
         best_document, score = retrieve_best_document(query, authorized_chunks)  # 功能：关键词检索，返回命中的块和命中计数；语法：同上
     if mode == "vector":  # 功能：全库最相关检查使用同一检索器；语法：if分支；逻辑：口径必须一致，否则两种分数不可比
         candidate_document, candidate_score = retrieve_best_document_vector(query, all_chunks)  # 功能：不限权限找全库最相关块；语法：元组解包
     elif mode == "embedding":  # 功能：embedding模式的全库检查；语法：elif；逻辑：“最相关原则”检查必须与候选集检索用同一个向量化器，否则两边分数尺度不同无法公平比较
         candidate_document, candidate_score = retrieve_best_document_embedding(query, all_chunks)  # 功能：不限权限找全库最相关块；语法：元组解包
+    elif mode == "hybrid":  # 功能：hybrid模式的全库检查；语法：elif；逻辑：融合分的全库口径必须与候选集一致
+        candidate_document, candidate_score = retrieve_best_document_hybrid(query, all_chunks)  # 功能：不限权限找全库最相关块；语法：元组解包
     else:  # 功能：关键词模式分支；语法：else
         candidate_document, candidate_score = retrieve_best_document(query, all_chunks)  # 功能：关键词模式的全库检查；语法：同上
     margin = DENY_MARGINS.get(mode, 0)  # 功能：取本模式容差带；语法：.get(键, 默认值)，未知模式按最严的0处理；逻辑：安全类参数默认值要取保守方向
